@@ -19,10 +19,11 @@ import themes
 import ui_theme as T
 from ui_module_blank import PlaceholderModule
 from ui_module_export import ExportModule
+from ui_module_merge import MergeModule
 from ui_module_rename import RenameModule
 from ui_module_rinex import RinexModule
 
-VERSION = "v7.7"
+VERSION = "v7.8"
 UI_VER = 7
 
 MODULES = [
@@ -32,6 +33,8 @@ MODULES = [
      "color": "GOLD", "real": True},
     {"key": "rinex", "icon": "✂", "title": "RINEX 切分合并", "sub": "GFZRNX 切分 · 合并",
      "color": "GREEN", "real": True},
+    {"key": "merge", "icon": "⇉", "title": "批量合并", "sub": "同名表格 / 目录汇总",
+     "color": "VIOLET", "real": True},
     {"key": "convert", "icon": "⇄", "title": "格式转换", "sub": "HTML / Word → PDF",
      "color": "VIOLET", "real": False,
      "name": "格式转换",
@@ -387,6 +390,8 @@ class App:
             return ExportModule(self.host, self)
         if key == "rinex":
             return RinexModule(self.host, self)
+        if key == "merge":
+            return MergeModule(self.host, self)
         if key == "about":
             return AboutModule(self.host, self)
         meta = next((m for m in MODULES if m["key"] == key), None)

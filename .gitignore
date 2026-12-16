@@ -14,3 +14,6 @@ src/icon_src.png
 
 # 早期版本截图（README 使用 docs/screenshots 里的当前版本截图）
 /images/
+
+# 运行时产物（程序自己写的操作流水）
+操作记录.csv
