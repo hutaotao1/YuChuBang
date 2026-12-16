@@ -23,7 +23,7 @@ from ui_module_merge import MergeModule
 from ui_module_rename import RenameModule
 from ui_module_rinex import RinexModule
 
-VERSION = "v7.8"
+VERSION = "v7.8.1"
 UI_VER = 7
 
 MODULES = [

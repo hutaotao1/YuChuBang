@@ -137,19 +137,21 @@ class MergeModule(tk.Frame):
 
         wrap = tk.Frame(wrap_box, bg=T.PANEL)
         wrap.pack(fill="both", expand=True, padx=10, pady=(0, 10))
-        cols = ("idx", "name", "kind", "sources", "rows", "cols", "sample", "note")
+        cols = ("sel", "idx", "name", "kind", "sources", "rows", "cols", "sample", "note")
         self.tree = ttk.Treeview(wrap, style="Game.Treeview", show="headings", columns=cols)
-        for cid, text, w, anchor in (("idx", "序号", 50, "center"),
-                                     ("name", "合并结果", 210, "w"),
-                                     ("kind", "方式", 92, "w"),
-                                     ("sources", "来源数", 70, "center"),
-                                     ("rows", "数据行", 84, "center"),
-                                     ("cols", "列数", 62, "center"),
-                                     ("sample", "来源示例（前几个）", 330, "w"),
-                                     ("note", "提示", 240, "w")):
-            self.tree.heading(cid, text=text)
-            self.tree.column(cid, width=w, minwidth=50, anchor=anchor,
-                             stretch=(cid in ("sample", "note")))
+        for cid, text, w, anchor in (("sel", "☑", 44, "center"),
+                                     ("idx", "序号", 48, "center"),
+                                     ("name", "合并结果", 196, "w"),
+                                     ("kind", "方式", 88, "w"),
+                                     ("sources", "来源数", 66, "center"),
+                                     ("rows", "数据行", 78, "center"),
+                                     ("cols", "列数", 58, "center"),
+                                     ("sample", "来源示例（前几个）", 300, "w"),
+                                     ("note", "提示", 220, "w")):
+            self.tree.heading(cid, text=text, anchor=anchor)
+            self.tree.column(cid, width=w, minwidth=44 if cid == "sel" else 50,
+                             anchor=anchor, stretch=(cid in ("sample", "note")))
+        self.tree.heading("sel", text="☑", anchor="center", command=self.toggle_all)
         vs = ttk.Scrollbar(wrap, orient="vertical", style="Game.Vertical.TScrollbar",
                            command=self.tree.yview)
         hs = ttk.Scrollbar(wrap, orient="horizontal", style="Game.Horizontal.TScrollbar",
@@ -161,12 +163,15 @@ class MergeModule(tk.Frame):
         vs.grid(row=0, column=1, sticky="ns")
         hs.grid(row=1, column=0, sticky="ew")
         self.tree.tag_configure("odd", background=T.mix(T.PANEL, T.PANEL2, .55))
+        self.tree.tag_configure("off", foreground=T.DIM)
         self.tree.bind("<Double-1>", self.preview_row)
+        self.tree.bind("<Button-1>", self._on_click)
+        self.tree.bind("<space>", self._on_space)
 
         bar2 = tk.Frame(foot, bg=T.BG0)
         bar2.pack(fill="x")
-        tk.Label(bar2, text="双击一行看合并结果的前 200 行", bg=T.BG0, fg=T.DIM,
-                 font=T.f(8)).pack(side="left")
+        tk.Label(bar2, text="点最前面的 ☐ 选要不要合并（表头 ☑ 全选）· 双击一行看合并结果的前 200 行",
+                 bg=T.BG0, fg=T.DIM, font=T.f(8)).pack(side="left")
         self.btn_go = T.HudButton(bar2, "开始合并", self.execute, width=170, height=44,
                                   color=T.VIOLET, icon="⇉", sub="源文件只读不改")
         self.btn_go.pack(side="right")
@@ -202,8 +207,7 @@ class MergeModule(tk.Frame):
         self._save_cfg()
         if self._plans and not self._busy:
             self._dirty = True
-            base = "共 %d 组 · 合计 %s 行" % (len(self._plans), self._total_rows())
-            self.var_stat.set(base + " · 参数已改，点「清点分组」更新")
+            self._update_stat()
         elif not self._busy:
             self.refresh_dst_hint()
 
@@ -338,25 +342,107 @@ class MergeModule(tk.Frame):
                 if not kw or kw in p["name"].lower() or kw in p["kind"].lower()]
         self._shown = rows
         for i, p in enumerate(rows, 1):
-            sample = "、".join(dict.fromkeys(
-                [os.path.basename(os.path.dirname(f["path"])) or f["dir"] for f in p["files"][:4]]
-            )) + ("…" if p["sources"] > 4 else "")
-            note = "；".join(p["warns"][:2])
-            if p["bad"]:
-                note = ("%d 张读不了；" % p["bad"]) + note
-            if p["sources"] == 1:
-                note = ("只 1 份来源；" + note).rstrip("；")
-            self.tree.insert("", "end", iid=str(i - 1),
-                             values=(i, p["name"], p["kind"], p["sources"],
-                                     "{:,}".format(p["rows"]), p["cols"], sample, note),
-                             tags=("odd",) if i % 2 else ())
-        if self._plans:
-            self.var_stat.set("共 %d 组 · 合计 %s 行 · 来源 %d 张表"
-                              % (len(self._plans), self._total_rows(),
-                                 sum(p["sources"] for p in self._plans)))
-            cols = self._plans[0]["columns"]
-            shown = "、".join(cols[:6]) + ("…（共 %d 列）" % len(cols) if len(cols) > 6 else "")
-            self.var_cols.set("列名：" + shown if cols else "")
+            self.tree.insert("", "end", iid=str(i - 1), values=self._row_values(i, p),
+                             tags=self._row_tags(i, p))
+        self._update_stat()
+
+    # ------------------------------------------------------------ 勾选
+    @staticmethod
+    def _is_on(p):
+        return bool(p.get("on", True))
+
+    def _row_values(self, i, p):
+        sample = "、".join(dict.fromkeys(
+            [os.path.basename(os.path.dirname(f["path"])) or f["dir"] for f in p["files"][:4]]
+        )) + ("…" if p["sources"] > 4 else "")
+        note = "；".join(p["warns"][:2])
+        if p["bad"]:
+            note = ("%d 张读不了；" % p["bad"]) + note
+        if p["sources"] == 1:
+            note = ("只 1 份来源；" + note).rstrip("；")
+        return ("☑" if self._is_on(p) else "☐", i, p["name"], p["kind"], p["sources"],
+                "{:,}".format(p["rows"]), p["cols"], sample, note)
+
+    def _row_tags(self, i, p):
+        tags = ("odd",) if i % 2 else ()
+        if not self._is_on(p):
+            tags = tags + ("off",)
+        return tags
+
+    def _repaint(self, iid, i):
+        p = self._shown[int(iid)]
+        self.tree.item(iid, values=self._row_values(i, p), tags=self._row_tags(i, p))
+
+    def _on_click(self, e):
+        """单击第一列（☑）切换这一组要不要合并"""
+        if self.tree.identify_region(e.x, e.y) not in ("cell", "tree"):
+            return None
+        if self.tree.identify_column(e.x) != "#1":
+            return None
+        iid = self.tree.identify_row(e.y)
+        if not iid:
+            return None
+        i = int(iid)
+        if i >= len(self._shown):
+            return None
+        p = self._shown[i]
+        p["on"] = not self._is_on(p)
+        self.tree.selection_set(iid)
+        self._repaint(iid, i + 1)
+        self._update_stat()
+        return "break"
+
+    def _on_space(self, _e=None):
+        sel = self.tree.selection()
+        if not sel:
+            return "break"
+        for iid in sel:
+            i = int(iid)
+            if i >= len(self._shown):
+                continue
+            p = self._shown[i]
+            p["on"] = not self._is_on(p)
+            self._repaint(iid, i + 1)
+        self._update_stat()
+        return "break"
+
+    def toggle_all(self):
+        """点表头 ☑ 全选 / 全不选（只作用于当前搜索出来的行）"""
+        if not self._shown:
+            return
+        target = not all(self._is_on(p) for p in self._shown)
+        for i, p in enumerate(self._shown, 1):
+            p["on"] = target
+            self.tree.item(str(i - 1), values=self._row_values(i, p),
+                           tags=self._row_tags(i, p))
+        self._update_stat()
+
+    def _selected(self):
+        return [p for p in self._plans if self._is_on(p)]
+
+    def _update_stat(self):
+        if not self._plans:
+            self.var_stat.set("")
+            self.var_cols.set("")
+            return
+        n_all = len(self._plans)
+        sel = self._selected()
+        rows = sum(p["rows"] for p in sel)
+        src = sum(p["sources"] for p in sel)
+        all_on = len(sel) == n_all
+        txt = ("共 %d 组 · 合计 %s 行 · 来源 %d 张表"
+               % (n_all, self._total_rows(), sum(p["sources"] for p in self._plans)))
+        if not all_on:
+            txt = ("共 %d 组（选中 %d 组 · %s 行 · 来源 %d 张表），没勾的不合并"
+                   % (n_all, len(sel), "{:,}".format(rows), src))
+        if self._dirty:
+            txt += " · 参数已改，点「清点分组」更新"
+        self.var_stat.set(txt)
+        self.tree.heading("sel", text="☑" if all_on else ("☐" if not sel else "◪"))
+        self.btn_go.set_text("开始合并（%d 组）" % len(sel) if not self._busy else "合并中…")
+        cols = self._plans[0]["columns"]
+        shown = "、".join(cols[:6]) + ("…（共 %d 列）" % len(cols) if len(cols) > 6 else "")
+        self.var_cols.set("列名：" + shown if cols else "")
 
     # ------------------------------------------------------------ 预览
     def preview_row(self, _e=None):
@@ -382,6 +468,11 @@ class MergeModule(tk.Frame):
         if not self._plans:
             messagebox.showinfo("先清点", "请先点「清点分组」，确认要合成哪几张表。", parent=self)
             return
+        plans = self._selected()
+        if not plans:
+            messagebox.showinfo("还没勾选", "左边一列一个都没勾。点每行最前面的小方框，\n"
+                                "或点表头的 ☑ 全选，再开始合并。", parent=self)
+            return
         dst = self.var_dst.get().strip()
         if not dst:
             self.refresh_dst_hint()
@@ -390,10 +481,11 @@ class MergeModule(tk.Frame):
             messagebox.showinfo("还没有输出目录", "请先选一个输出文件夹。", parent=self)
             return
         opts = self._opts()
-        if opts["fmt"] == "xlsx" and sum(p["rows"] for p in self._plans) > 400000:
+        if opts["fmt"] == "xlsx" and sum(p["rows"] for p in plans) > 400000:
             if not messagebox.askokcancel("行数较多", "输出 Excel 时数据会先放内存，"
                                           "这次合计 %s 行，可能要等一会儿。继续吗？"
-                                          % self._total_rows(), parent=self):
+                                          % "{:,}".format(sum(p["rows"] for p in plans)),
+                                          parent=self):
                 return
         self._save_cfg()
         self._busy = True
@@ -403,8 +495,7 @@ class MergeModule(tk.Frame):
         self.btn_pause.set_enabled(True)
         self.btn_stop.set_enabled(True)
         self.scanbar.pack(fill="x", pady=(8, 0))
-        self.scanbar.show("正在合并 %d 组…" % len(self._plans), cancel_cb=self.stop)
-        plans = list(self._plans)
+        self.scanbar.show("正在合并 %d 组…" % len(plans), cancel_cb=self.stop)
 
         def work():
             try:
@@ -422,10 +513,10 @@ class MergeModule(tk.Frame):
         ok, errs = res
         self._busy = False
         self.btn_go.set_enabled(True)
-        self.btn_go.set_text("开始合并")
         self.btn_pause.set_enabled(False)
         self.btn_pause.set_text("暂停")
         self.btn_stop.set_enabled(False)
+        self._update_stat()
         cancelled = self._state.get("cancel")
         rows = sum(r["rows"] for r in ok)
         if cancelled:
@@ -452,6 +543,7 @@ class MergeModule(tk.Frame):
         self.btn_pause.set_enabled(False)
         self.btn_stop.set_enabled(False)
         self.scanbar.finish("出错了：%s" % exc, ok=False, ms=8000)
+        self._update_stat()
         messagebox.showerror("出错了", str(exc), parent=self)
 
     def stop(self):
