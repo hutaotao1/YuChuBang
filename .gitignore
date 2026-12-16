@@ -1,0 +1,16 @@
+# 打包产物（用 build.ps1 重新生成，不纳入版本库）
+/预处帮.exe
+/预处帮_源码.zip
+/build/
+/dist/
+*.spec
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 图标中间稿（体积大，最终图标已提交）
+src/icon_src.png
+
+# 早期版本截图（README 使用 docs/screenshots 里的当前版本截图）
+/images/
