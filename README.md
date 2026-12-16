@@ -38,7 +38,7 @@ Windows 桌面端的文件预处理工作台。批量改名、批量导出、RIN
 
 ### 方式一：直接跑 exe（日常使用）
 
-从 [Releases](../../releases) 下载 `预处帮.exe`，放到任意目录双击运行。免安装、免 Python 环境。
+从 [Releases](../../releases) 下载 `YuChuBang-v7.x.exe`（就是预处帮本体），放到任意目录双击运行。免安装、免 Python 环境。放好后可以把文件名改回 `预处帮.exe`，不影响使用。
 
 配置和操作记录写在 `%APPDATA%\预处帮\`：
 
